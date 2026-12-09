@@ -22,6 +22,8 @@ RANK_DIR = os.path.join(ROOT, "data", "rankings")
 PODCASTS_PATH = os.path.join(ROOT, "data", "podcasts.csv")
 HEADER = ["date", "slot", "genre_id", "chart", "rank", "podcast_id", "name", "fetched_at_jst", "apple_updated"]
 P_HEADER = ["podcast_id", "name", "artist", "artwork_url", "first_seen", "last_seen"]
+EPISODES_PATH = os.path.join(ROOT, "data", "episodes.csv")
+E_HEADER = ["episode_id", "title", "released_utc", "released_jst", "guid"]
 JST = dt.timezone(dt.timedelta(hours=9))
 
 
@@ -88,6 +90,35 @@ def parse(feed):
     return rows, updated
 
 
+def fetch_episodes():
+    """自分の番組の配信回と、正確な配信日時（公開情報）を data/episodes.csv に記録する。
+    分析データの配信日は世界標準時で1日ずれることがあるため、日本時間の配信日を別に持っておく。"""
+    test_dir = os.environ.get("RANKING_TEST_DIR")
+    if test_dir:
+        with open(os.path.join(test_dir, "episodes.json"), encoding="utf-8") as f:
+            data = json.load(f)
+    else:
+        url = ("https://itunes.apple.com/lookup?id=%s&country=%s&media=podcast&entity=podcastEpisode&limit=200"
+               % (OWN_PODCAST_ID, COUNTRY))
+        req = urllib.request.Request(url, headers={"User-Agent": "podcast-ranking-tracker/1.0"})
+        with urllib.request.urlopen(req, timeout=30) as res:
+            data = json.loads(res.read().decode("utf-8"))
+    rows = {r["episode_id"]: r for r in read_csv(EPISODES_PATH)}
+    n = 0
+    for e in data.get("results", []):
+        if e.get("wrapperType") != "podcastEpisode" or not e.get("releaseDate"):
+            continue
+        utc = dt.datetime.strptime(e["releaseDate"][:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=dt.timezone.utc)
+        rows[str(e.get("trackId", ""))] = {
+            "episode_id": str(e.get("trackId", "")), "title": e.get("trackName", ""),
+            "released_utc": utc.strftime("%Y-%m-%d %H:%M"), "released_jst": utc.astimezone(JST).strftime("%Y-%m-%d %H:%M"),
+            "guid": e.get("episodeGuid", "")}
+        n += 1
+    if n:
+        write_csv(EPISODES_PATH, E_HEADER, sorted(rows.values(), key=lambda r: r["released_utc"], reverse=True))
+    print("OK 配信回 %d件を取得（記録の合計 %d件）" % (n, len(rows)))
+
+
 def main():
     now = dt.datetime.now(JST)
     if os.environ.get("RANKING_TEST_NOW"):
@@ -129,6 +160,10 @@ def main():
     kept = [r for r in old if not (r.get("date") == date and r.get("slot") == slot and r.get("genre_id") in done)]
     write_csv(month_path, HEADER, kept + new)
     write_csv(PODCASTS_PATH, P_HEADER, sorted(podcasts.values(), key=lambda r: r["podcast_id"]))
+    try:
+        fetch_episodes()
+    except Exception as e:  # noqa: BLE001  配信回の取得に失敗してもランキングの記録は生かす
+        print("NG 配信回", e)
     if failed:
         sys.exit(1)
 

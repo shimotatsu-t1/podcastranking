@@ -20,3 +20,12 @@ Apple Podcasts（日本）の「科学」「自然科学」ランキングを1�
 ## data/podcasts.csv
 
 番組ID・番組名・配信者・アートワーク画像のURL・初めて／最後に記録された日。
+
+## data/episodes.csv
+
+自分の番組の配信回と配信日時（公開情報）。分析データの配信日は世界標準時で1日ずれることがあるため、日本時間の配信日時をここに記録する。
+
+| 列 | 内容 |
+|---|---|
+| episode_id / title | Appleの配信回ID / タイトル |
+| released_utc / released_jst | 配信日時（世界標準時 / 日本時間） |
